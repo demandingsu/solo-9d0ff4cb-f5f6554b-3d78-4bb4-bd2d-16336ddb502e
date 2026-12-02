@@ -80,12 +80,15 @@
   .row-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px; }
   .empty { text-align: center; color: var(--green); font-weight: 600; padding: 18px 0; }
   .iv { font-family: ui-monospace, Menlo, monospace; font-size: 12px; }
+  .verbadge { margin-left: auto; font-size: 12px; color: var(--muted);
+    background: var(--brand-soft); border-radius: 999px; padding: 6px 12px; }
+  .verbadge b { color: var(--brand); font-size: 15px; }
 </style>
 </head>
 <body>
 <header>
-  <h1>导览播放器 · 换语言后的补听单</h1>
-  <p>一件展品两条音轨，逐段整段覆盖判定，双目标精确选单。接口文档：<a href="/docs" target="_blank">/docs (Swagger)</a> · 健康检查 <a href="/api/health" target="_blank">/api/health</a></p>
+  <h1>导览播放器 · 换录发版后的补听单</h1>
+  <p>一件展品两条音轨，逐段整段覆盖判定，双目标精确选单；换录一段导览即发布新版剪辑表，上报按设备播放的版号校验。接口文档：<a href="/docs" target="_blank">/docs (Swagger)</a> · 健康检查 <a href="/api/health" target="_blank">/api/health</a></p>
 </header>
 
 <main>
@@ -98,33 +101,57 @@
     </label>
     <button id="refresh">刷新取单</button>
     <button class="ghost" id="resetTrack">清空本轨进度</button>
+    <span class="verbadge">现行版号 <b id="currentVersion">–</b></span>
   </div>
 
   <div class="row-actions" style="margin:-4px 0 16px;">
     <button class="ghost" id="reportS4">迟到上报：补全第 4 段 [32000,52000)</button>
     <button class="ghost" id="reportOverlap">上报重叠区间 [10000,26000)</button>
+    <button class="ghost" id="reportOldV1">旧机补报：按初版上报第 1 段</button>
     <button class="warn" id="reportBad">越界上报 [100000,105000)（应被退回）</button>
   </div>
 
+  <section class="card">
+    <h2>换录一段导览并发布新版剪辑表 <span class="tag dur">publish</span>
+      <span class="muted">未列出的段沿用，已播部分搬到新版；换录段从零计</span></h2>
+    <div class="bar" style="border:0;padding:0;margin:0;">
+      <label class="field">当前版号（乐观锁）
+        <input id="pubExpected" type="number" min="1" value="1" style="min-width:90px">
+      </label>
+      <label class="field">换录段号
+        <input id="pubSegment" type="number" min="1" value="4" style="min-width:90px">
+      </label>
+      <label class="field">新时长（毫秒）
+        <input id="pubDuration" type="number" min="1" value="12000" style="min-width:110px">
+      </label>
+      <label class="field">新要点（逗号分隔）
+        <input id="pubPoints" value="4,5" style="min-width:110px">
+      </label>
+      <button id="publish">发布新版</button>
+      <button class="warn" id="publishStale">用过期版号发布（应被退回）</button>
+    </div>
+    <p class="muted" id="publishResult" style="margin:10px 0 0">发布结果会显示在这里。</p>
+  </section>
+
   <div class="grid">
     <section class="card">
-      <h2>① 总时长最短的补听单 <span class="tag dur">objective=duration</span></h2>
+      <h2>① 总时长最短的补听单 <span class="tag dur">objective=duration</span><span class="tag ok" id="verDuration">版号 –</span></h2>
       <div id="planDuration"></div>
     </section>
     <section class="card">
-      <h2>② 连续播放块数最少的补听单 <span class="tag blk">objective=blocks</span>
+      <h2>② 连续播放块数最少的补听单 <span class="tag blk">objective=blocks</span><span class="tag ok" id="verBlocks">版号 –</span>
         <span class="muted">块数并列取更短</span></h2>
       <div id="planBlocks"></div>
     </section>
   </div>
 
   <section class="card">
-    <h2>音段进度（同轨区间合并后整段覆盖才算听过；两轨不拼段）</h2>
+    <h2>音段进度（按当前版号的时间轴；同轨区间合并后整段覆盖才算听过）<span class="muted" id="stateVersion"></span></h2>
     <div id="segments"></div>
   </section>
 
   <section class="card">
-    <h2>已播区间（原始上报 / 合并结果）</h2>
+    <h2>已播区间（本版原始/搬移/投影上报 / 合并结果）</h2>
     <div id="intervals" class="muted"></div>
   </section>
 </main>
@@ -178,6 +205,16 @@ async function loadCatalog() {
   }
   // 默认选中中文轨
   sel.value = 'tr-bianzhong-zh';
+  await refreshVersions();
+}
+
+async function refreshVersions() {
+  const tid = $('track').value;
+  try {
+    const v = await api(`/api/tracks/${encodeURIComponent(tid)}/versions`);
+    $('currentVersion').textContent = v.current_version;
+    $('pubExpected').value = v.current_version;
+  } catch (e) { /* 目录加载阶段静默 */ }
 }
 
 function planHtml(plan) {
@@ -221,14 +258,18 @@ function renderState(state, makeup) {
       <th>段号</th><th>时间轴(ms)</th><th>时长</th><th>要点</th><th>已覆盖</th><th>状态</th>
     </tr></thead><tbody>${rows}</tbody></table>`;
 
-  const raw = state.raw_intervals.map(r =>
-    `<span class="chip iv">[${r.start_ms}, ${r.end_ms})</span>`).join(' ') || '<span class="muted">无原始上报</span>';
+  const raw = state.raw_intervals.map(r => {
+    const from = r.projected_from == null ? '' : ` <span class="muted">←投影自版${r.projected_from}</span>`;
+    return `<span class="chip iv">[${r.start_ms}, ${r.end_ms})${from}</span>`;
+  }).join(' ') || '<span class="muted">无原始上报</span>';
   const merged = state.merged_intervals.map(m =>
     `<span class="chip" style="background:var(--green-soft)"><b style="color:var(--green)">合并</b> [${m.start_ms}, ${m.end_ms})</span>`).join(' ') || '';
   $('intervals').innerHTML =
     `<p><b>原始（${state.raw_intervals.length} 条，按入库顺序）：</b></p><div class="chips">${raw}</div>`
     + `<p style="margin-top:10px"><b>合并并集：</b></p><div class="chips">${merged || '<span class="muted">空</span>'}</div>`
-    + `<p style="margin-top:10px">已听段：<code>[${state.heard_segment_nos.join(', ')}]</code>；`
+    + `<p style="margin-top:10px">来源版号条数：<code>${JSON.stringify(state.interval_source_counts)}</code>；`
+    + `库中存储条数：<code>${JSON.stringify(state.stored_interval_counts)}</code></p>`
+    + `<p style="margin-top:4px">已听段：<code>[${state.heard_segment_nos.join(', ')}]</code>；`
     + `已听要点：<code>[${state.heard_point_nos.join(', ')}]</code>；`
     + `未听要点：<code>[${state.unheard_point_nos.join(', ')}]</code></p>`;
 }
@@ -243,6 +284,10 @@ async function refresh() {
       api(`/api/makeup-list?session_id=${encodeURIComponent(sid)}&track_id=${encodeURIComponent(tid)}`),
     ]);
     renderState(state, makeup);
+    $('verDuration').textContent = `版号 ${makeup.version}`;
+    $('verBlocks').textContent = `版号 ${makeup.version}`;
+    $('stateVersion').textContent = `（版号 ${state.version}）`;
+    $('currentVersion').textContent = makeup.version;
   } catch (e) {
     toast('取单失败：' + e.message, 'err');
   } finally {
@@ -250,15 +295,17 @@ async function refresh() {
   }
 }
 
-async function report(intervals, label) {
+async function report(intervals, label, version) {
   const sid = $('session').value.trim() || 'demo';
   const tid = $('track').value;
+  const body = {session_id: sid, track_id: tid, intervals};
+  if (version != null) body.version = version;
   try {
     const r = await api('/api/progress/reports', {
       method: 'POST', headers: {'Content-Type': 'application/json'},
-      body: JSON.stringify({session_id: sid, track_id: tid, intervals}),
+      body: JSON.stringify(body),
     });
-    toast(`${label}：已接受 ${r.inserted_count} 条，当前已听段 [${r.progress.heard_segment_nos.join(', ')}]`, 'ok');
+    toast(`${label}：按版号 ${r.version} 接受 ${r.inserted_count} 条，当前已听段 [${r.progress.heard_segment_nos.join(', ')}]`, 'ok');
     await refresh();
   } catch (e) {
     toast(`${label}被退回：${e.message}`, 'err');
@@ -266,8 +313,37 @@ async function report(intervals, label) {
   }
 }
 
+async function publish(forceStale) {
+  const tid = $('track').value;
+  let expected = Number($('pubExpected').value);
+  if (forceStale) expected = Math.max(1, expected - 1);
+  const segmentNo = Number($('pubSegment').value);
+  const duration = Number($('pubDuration').value);
+  const points = $('pubPoints').value.split(/[，,、\s]+/).map(Number).filter(n => n > 0);
+  try {
+    const r = await api(`/api/tracks/${encodeURIComponent(tid)}/publish`, {
+      method: 'POST', headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({
+        expected_version: expected,
+        replacements: [{segment_no: segmentNo, duration_ms: duration, point_nos: points}],
+      }),
+    });
+    $('publishResult').textContent =
+      `已发布：版号 ${r.previous_version} → ${r.current_version}；换录第 ${r.replaced_segment_nos.join('、')} 段；` +
+      `沿用第 ${r.kept_segment_nos.join('、')} 段；轨长 ${r.total_duration_ms}ms；` +
+      `搬移 ${r.carried_intervals} 条区间（${r.carry_summary.map(s => s.session_id + ':' + s.carried_intervals).join(', ') || '无'}）。`;
+    toast(`已发布新版剪辑表（版号 ${r.current_version}）`, 'ok');
+    await refreshVersions();
+    await refresh();
+  } catch (e) {
+    $('publishResult').textContent = `发布被退回（现行版未变）：${e.message}`;
+    toast(`发布被退回：${e.message}`, 'err');
+    await refreshVersions();
+  }
+}
+
 $('refresh').addEventListener('click', refresh);
-$('track').addEventListener('change', refresh);
+$('track').addEventListener('change', async () => { await refreshVersions(); await refresh(); });
 $('session').addEventListener('change', refresh);
 $('reportS4').addEventListener('click', () =>
   report([{start_ms: 32000, end_ms: 52000}], '迟到上报第4段'));
@@ -275,6 +351,15 @@ $('reportOverlap').addEventListener('click', () =>
   report([{start_ms: 10000, end_ms: 26000}], '重叠区间'));
 $('reportBad').addEventListener('click', () =>
   report([{start_ms: 100000, end_ms: 105000}], '越界上报'));
+$('reportOldV1').addEventListener('click', () => {
+  const tid = $('track').value;
+  // 初版中文轨第 1 段 [0,10000)；带上 version=1，按设备播放的旧版校验。
+  const oldSeg = tid === 'tr-bianzhong-zh' ? [0, 10000] : [0, 12000];
+  const segStart = tid === 'tr-bianzhong-zh' ? 0 : 0;
+  report([{start_ms: segStart, end_ms: oldSeg[1]}], '旧机按初版上报', 1);
+});
+$('publish').addEventListener('click', () => publish(false));
+$('publishStale').addEventListener('click', () => publish(true));
 $('resetTrack').addEventListener('click', async () => {
   const sid = $('session').value.trim() || 'demo';
   const tid = $('track').value;

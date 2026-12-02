@@ -48,6 +48,8 @@ class Track:
     language: str
     label: str
     segments: tuple[Segment, ...] = field(default_factory=tuple)
+    #: 剪辑表版本号。静态目录里的对象是初版（1）；运行时对象按库中现行版构造。
+    version: int = 1
 
     @property
     def total_ms(self) -> int:
@@ -66,6 +68,7 @@ class Track:
             "exhibit_id": self.exhibit_id,
             "language": self.language,
             "label": self.label,
+            "version": self.version,
             "segment_count": self.segment_count,
             "total_duration_ms": self.total_ms,
         }

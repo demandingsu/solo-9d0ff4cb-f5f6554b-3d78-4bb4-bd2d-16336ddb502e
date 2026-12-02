@@ -119,12 +119,15 @@ def progress(sid: str, track: str) -> dict:
     return payload
 
 
-def report(sid: str, track: str, intervals, *, shorthand=None, expect_error=False):
+def report(sid: str, track: str, intervals, *, shorthand=None,
+           version=None, expect_error=False):
     body = {"session_id": sid, "track_id": track}
     if shorthand is not None:
         body["start_ms"], body["end_ms"] = shorthand
     else:
         body["intervals"] = intervals
+    if version is not None:
+        body["version"] = version
     return request("POST", "/api/progress/reports", body, expect_error=expect_error)
 
 
@@ -278,6 +281,138 @@ def main() -> int:
           and d3["shortest_duration"]["segment_nos"] == [])
     check("最少块数单为空", d3["min_blocks"]["empty"] is True
           and d3["min_blocks"]["block_count"] == 0)
+
+    # ---- 场景 7：换录发版 + 版号语义（在英文轨上做，中文轨保留上面进度） ----
+    print("\n[7] 换录英文第 3 段并发布新版剪辑表（版号 1 -> 2）")
+    st, versions = request("GET", f"/api/tracks/{EN}/versions")
+    check("英文轨初始现行版号 = 1", versions["current_version"] == 1,
+          json.dumps(versions, ensure_ascii=False)[:200])
+
+    # 先让英文轨在新会话里听完初版第 1、2 段（E1 12s、E2 14s）。
+    v1_sid = "selftest-ver-" + uuid.uuid4().hex[:10]
+    st, resp = report(v1_sid, EN, [{"start_ms": 0, "end_ms": 26000}], version=1)
+    check("按初版上报 E1+E2 返回 201", st == 201, str(st))
+    check("初版听得段 = [1,2]", resp["progress"]["heard_segment_nos"] == [1, 2],
+          str(resp["progress"]["heard_segment_nos"]))
+
+    # 发布：换录 E3（18s -> 10s，要点改为 3,4），其余沿用。
+    st, pub = request("POST", f"/api/tracks/{EN}/publish", {
+        "expected_version": 1,
+        "replacements": [{"segment_no": 3, "duration_ms": 10000,
+                          "point_nos": [3, 4]}],
+    })
+    check("发布新版本返回 201", st == 201, json.dumps(pub, ensure_ascii=False)[:300])
+    check("本次发布的换录段 = [3]，沿用段 = [1,2,4,5,6,7]",
+          pub.get("replaced_segment_nos") == [3]
+          and pub.get("kept_segment_nos") == [1, 2, 4, 5, 6, 7],
+          json.dumps(pub, ensure_ascii=False)[:300])
+    check("新版现行版号 = 2", pub.get("current_version") == 2, str(pub.get("current_version")))
+    check("换录后轨长 = 105000 - 18000 + 10000 = 97000",
+          pub.get("total_duration_ms") == 97000, str(pub.get("total_duration_ms")))
+
+    # 目录（/api/catalog）与音轨详情显示现行版号。
+    st, catalog = request("GET", "/api/catalog")
+    en_track = [t for ex in catalog["exhibits"] for t in ex["tracks"] if t["id"] == EN][0]
+    check("目录显示英文轨现行版号 = 2", en_track.get("version") == 2,
+          str(en_track.get("version")))
+    check("目录时间轴已按新版重排（E4 起点从 44000 前移到 36000）",
+          en_track["segments"][3]["start_ms"] == 36000,
+          str(en_track["segments"][3]))
+
+    # 新版进度：沿用的 E1/E2 已播部分搬移过来；换录的 E3 从零计。
+    st, v2_old = request(
+        "GET", f"/api/progress/{urllib.parse.quote(v1_sid)}/tracks/{EN}?version=2"
+    )
+    check("新版沿用段 E1/E2 仍算听过、E3 从零",
+          v2_old["heard_segment_nos"] == [1, 2],
+          str(v2_old["heard_segment_nos"]))
+    st, v1_state = request(
+        "GET", f"/api/progress/{urllib.parse.quote(v1_sid)}/tracks/{EN}?version=1"
+    )
+    check("旧版记录原样保留、仍按初版时间轴计算",
+          v1_state["version"] == 1
+          and v1_state["heard_segment_nos"] == [1, 2]
+          and v1_state["track"]["total_duration_ms"] == 105000,
+          json.dumps(v1_state["heard_segment_nos"]))
+
+    # 旧版上报：换版后旧机继续上报初版 [26000,44000)（E3 的 18s），按初版校验通过。
+    st, old_rep = report(v1_sid, EN, [{"start_ms": 26000, "end_ms": 44000}], version=1)
+    check("换版后按旧版上报返回 201", st == 201, str(st))
+    check("旧版上报在旧版进度里计入 E3", old_rep["progress"]["heard_segment_nos"]
+          == [1, 2, 3], str(old_rep["progress"]["heard_segment_nos"]))
+    # 同一区间标成新版则越界（新版 E3 只有 10s，区间 18000ms 但总长 97000 内合法？）
+    # 新版总长 97000，[26000,44000) 未越界，但覆盖的是新版 E3/E4 的一部分。
+    st, _ = report(v1_sid, EN, [{"start_ms": 26000, "end_ms": 44000}], version=2)
+    check("同一区间按新版也接受（新版总长内）", st == 201, str(st))
+
+    # 旧版晚到上报投影进新版：旧版 E4 [44000,54000) 在新版对应 E4 [36000,46000)。
+    st, _ = report(v1_sid, EN, [{"start_ms": 44000, "end_ms": 54000}], version=1)
+    check("旧机补报初版 E4 返回 201", st == 201)
+    st, cur_state = request(
+        "GET", f"/api/progress/{urllib.parse.quote(v1_sid)}/tracks/{EN}"
+    )
+    check("现行版中投影出 E4（整段听过）", 4 in cur_state["heard_segment_nos"],
+          str(cur_state["heard_segment_nos"]))
+    check("现行版计算包含旧版来源条数",
+          "1" in cur_state["interval_source_counts"],
+          json.dumps(cur_state["interval_source_counts"]))
+
+    # 跨段上报：在新版时间轴上一条区间覆盖 E5+E6。
+    # 新版：E1[0,12000) E2[12000,26000) E3[26000,36000) E4[36000,46000)
+    #       E5[46000,62000) E6[62000,82000) E7[82000,97000)
+    st, cross = report(v1_sid, EN, [{"start_ms": 46000, "end_ms": 82000}], version=2)
+    check("新版跨段上报 201", st == 201, str(st))
+    check("跨段区间整段覆盖 E5、E6（E3 由先前新版上报覆盖）",
+          cross["progress"]["heard_segment_nos"] == [1, 2, 3, 4, 5, 6],
+          str(cross["progress"]["heard_segment_nos"]))
+
+    # 发布请求过期：用旧版号 1 再发布 -> 409 且整次退回。
+    st, stale = request("POST", f"/api/tracks/{EN}/publish", {
+        "expected_version": 1,
+        "replacements": [{"segment_no": 4, "duration_ms": 5000, "point_nos": [5]}],
+    }, expect_error=True)
+    check("过期发布返回 409 publish_version_stale", st == 409
+          and stale["detail"]["code"] == "publish_version_stale",
+          json.dumps(stale, ensure_ascii=False)[:200])
+    st, ver_after = request("GET", f"/api/tracks/{EN}/versions")
+    check("过期发布后现行版仍为 2、版本历史未变",
+          ver_after["current_version"] == 2
+          and [v["version"] for v in ver_after["versions"]] == [1, 2],
+          json.dumps([v["version"] for v in ver_after["versions"]]))
+
+    # 内容无效：要点 9 不存在 -> 422 且整次退回。
+    st, invalid = request("POST", f"/api/tracks/{EN}/publish", {
+        "expected_version": 2,
+        "replacements": [{"segment_no": 4, "duration_ms": 5000, "point_nos": [9]}],
+    }, expect_error=True)
+    check("无效内容发布返回 422 invalid_publish_content", st == 422
+          and invalid["detail"]["code"] == "invalid_publish_content"
+          and invalid["detail"]["rejected"][0]["reasons"] == ["point_nos_unknown"],
+          json.dumps(invalid, ensure_ascii=False)[:200])
+    st, ver_after2 = request("GET", f"/api/tracks/{EN}/versions")
+    check("无效发布后现行版仍为 2", ver_after2["current_version"] == 2,
+          str(ver_after2["current_version"]))
+    st, prog_after = request(
+        "GET", f"/api/progress/{urllib.parse.quote(v1_sid)}/tracks/{EN}"
+    )
+    check("退回的两次发布没有改动现行版进度",
+          prog_after["heard_segment_nos"] == [1, 2, 3, 4, 5, 6],
+          str(prog_after["heard_segment_nos"]))
+
+    # 换录段即使时长/要点相同也从零计：发布把 E5 以相同内容再换录一次。
+    st, pub3 = request("POST", f"/api/tracks/{EN}/publish", {
+        "expected_version": 2,
+        "replacements": [{"segment_no": 5, "duration_ms": 16000,
+                          "point_nos": [5, 6]}],
+    })
+    check("相同内容换录发布 201", st == 201)
+    st, v3_state = request(
+        "GET", f"/api/progress/{urllib.parse.quote(v1_sid)}/tracks/{EN}"
+    )
+    check("相同内容换录的 E5 在新版从零计", 5 not in v3_state["heard_segment_nos"],
+          str(v3_state["heard_segment_nos"]))
+    check("其余沿用段进度保留（E6 仍在）", 6 in v3_state["heard_segment_nos"],
+          str(v3_state["heard_segment_nos"]))
 
     # ---- 汇总 ----
     print(f"\n=== 结果：{PASS} 项通过，{FAIL} 项失败 ===")
