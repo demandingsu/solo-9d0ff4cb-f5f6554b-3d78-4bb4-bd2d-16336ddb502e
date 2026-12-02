@@ -1,0 +1,293 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>导览播放器 · 换语言补听单</title>
+<style>
+  :root {
+    --bg: #f5f6f8; --card: #fff; --ink: #1f2733; --muted: #667085;
+    --line: #e4e7ec; --brand: #1f5eff; --brand-soft: #eaf0ff;
+    --green: #12805c; --green-soft: #e6f6f0; --amber: #b54708;
+    --amber-soft: #fef3e2; --red: #b42318; --red-soft: #fdeceb;
+    --chip: #f0f2f5;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: -apple-system, "Segoe UI", "PingFang SC",
+    "Microsoft YaHei", sans-serif; background: var(--bg); color: var(--ink); }
+  header { background: linear-gradient(120deg, #14233f, #1f5eff); color: #fff;
+    padding: 22px 28px; }
+  header h1 { margin: 0 0 6px; font-size: 20px; }
+  header p { margin: 0; opacity: .85; font-size: 13px; }
+  header a { color: #cfe0ff; }
+  main { max-width: 1180px; margin: 20px auto; padding: 0 20px 60px; }
+  .bar { display: flex; flex-wrap: wrap; gap: 12px; align-items: end;
+    background: var(--card); border: 1px solid var(--line); border-radius: 12px;
+    padding: 14px 16px; margin-bottom: 16px; }
+  label.field { display: flex; flex-direction: column; gap: 4px; font-size: 12px;
+    color: var(--muted); }
+  input, select, button { font: inherit; }
+  input, select { padding: 8px 10px; border: 1px solid var(--line);
+    border-radius: 8px; background: #fff; color: var(--ink); min-width: 180px; }
+  button { padding: 8px 14px; border-radius: 8px; border: 1px solid var(--brand);
+    background: var(--brand); color: #fff; cursor: pointer; font-size: 13px; }
+  button.ghost { background: #fff; color: var(--brand); }
+  button.danger { border-color: var(--red); background: #fff; color: var(--red); }
+  button.warn { border-color: var(--amber); background: #fff; color: var(--amber); }
+  button:disabled { opacity: .5; cursor: not-allowed; }
+  .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+  @media (max-width: 900px) { .grid { grid-template-columns: 1fr; } }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 12px;
+    padding: 16px 18px; margin-bottom: 16px; }
+  .card h2 { font-size: 15px; margin: 0 0 12px; display: flex; align-items: center;
+    gap: 8px; flex-wrap: wrap; }
+  .tag { font-size: 11px; padding: 2px 8px; border-radius: 999px; font-weight: 600; }
+  .tag.dur { background: var(--brand-soft); color: var(--brand); }
+  .tag.blk { background: #f3e8ff; color: #6927da; }
+  .tag.ok { background: var(--green-soft); color: var(--green); }
+  .stats { display: flex; gap: 18px; margin: 8px 0 14px; flex-wrap: wrap; }
+  .stat b { font-size: 22px; display: block; }
+  .stat span { font-size: 12px; color: var(--muted); }
+  .blocks { display: flex; flex-direction: column; gap: 8px; }
+  .block { border: 1px dashed #b9c6e8; border-radius: 10px; padding: 8px 10px;
+    background: #fafbff; }
+  .block .bh { font-size: 12px; color: var(--muted); margin-bottom: 6px; }
+  .chips { display: flex; gap: 6px; flex-wrap: wrap; }
+  .chip { display: inline-flex; align-items: center; gap: 6px; background: var(--chip);
+    border-radius: 8px; padding: 5px 9px; font-size: 12px; }
+  .chip b { color: var(--brand); }
+  .chip.heard { background: var(--green-soft); }
+  .chip.heard b { color: var(--green); }
+  table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+  th, td { text-align: left; padding: 7px 8px; border-bottom: 1px solid var(--line); }
+  th { color: var(--muted); font-weight: 600; }
+  tr.heard td { background: #f6fbf8; }
+  .bar2 { height: 6px; background: var(--line); border-radius: 999px; overflow: hidden;
+    min-width: 90px; }
+  .bar2 > i { display: block; height: 100%; background: var(--green); }
+  .pill { font-size: 11px; padding: 1px 7px; border-radius: 999px; }
+  .pill.yes { background: var(--green-soft); color: var(--green); }
+  .pill.no { background: var(--amber-soft); color: var(--amber); }
+  .muted { color: var(--muted); font-size: 12px; }
+  #toast { position: fixed; right: 18px; bottom: 18px; max-width: 420px; z-index: 9;
+    display: flex; flex-direction: column; gap: 8px; }
+  .toast { border-radius: 10px; padding: 12px 14px; font-size: 13px; color: #fff;
+    box-shadow: 0 8px 24px rgba(0,0,0,.18); white-space: pre-wrap; }
+  .toast.ok { background: var(--green); }
+  .toast.err { background: var(--red); }
+  .toast.info { background: #344054; }
+  code { background: var(--chip); padding: 1px 5px; border-radius: 5px; font-size: 12px; }
+  .row-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px; }
+  .empty { text-align: center; color: var(--green); font-weight: 600; padding: 18px 0; }
+  .iv { font-family: ui-monospace, Menlo, monospace; font-size: 12px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>导览播放器 · 换语言后的补听单</h1>
+  <p>一件展品两条音轨，逐段整段覆盖判定，双目标精确选单。接口文档：<a href="/docs" target="_blank">/docs (Swagger)</a> · 健康检查 <a href="/api/health" target="_blank">/api/health</a></p>
+</header>
+
+<main>
+  <div class="bar">
+    <label class="field">会话 ID
+      <input id="session" value="demo" placeholder="demo 或自定义会话">
+    </label>
+    <label class="field">指定音轨（换语言）
+      <select id="track"></select>
+    </label>
+    <button id="refresh">刷新取单</button>
+    <button class="ghost" id="resetTrack">清空本轨进度</button>
+  </div>
+
+  <div class="row-actions" style="margin:-4px 0 16px;">
+    <button class="ghost" id="reportS4">迟到上报：补全第 4 段 [32000,52000)</button>
+    <button class="ghost" id="reportOverlap">上报重叠区间 [10000,26000)</button>
+    <button class="warn" id="reportBad">越界上报 [100000,105000)（应被退回）</button>
+  </div>
+
+  <div class="grid">
+    <section class="card">
+      <h2>① 总时长最短的补听单 <span class="tag dur">objective=duration</span></h2>
+      <div id="planDuration"></div>
+    </section>
+    <section class="card">
+      <h2>② 连续播放块数最少的补听单 <span class="tag blk">objective=blocks</span>
+        <span class="muted">块数并列取更短</span></h2>
+      <div id="planBlocks"></div>
+    </section>
+  </div>
+
+  <section class="card">
+    <h2>音段进度（同轨区间合并后整段覆盖才算听过；两轨不拼段）</h2>
+    <div id="segments"></div>
+  </section>
+
+  <section class="card">
+    <h2>已播区间（原始上报 / 合并结果）</h2>
+    <div id="intervals" class="muted"></div>
+  </section>
+</main>
+
+<div id="toast"></div>
+
+<script>
+const $ = (id) => document.getElementById(id);
+let catalog = null;
+
+function toast(msg, kind = 'info') {
+  const el = document.createElement('div');
+  el.className = 'toast ' + kind;
+  el.textContent = msg;
+  $('toast').appendChild(el);
+  setTimeout(() => el.remove(), kind === 'err' ? 8000 : 3200);
+}
+
+function fmtMs(ms) {
+  if (ms == null) return '';
+  const s = ms / 1000;
+  return (Number.isInteger(s) ? s : s.toFixed(1)) + ' 秒';
+}
+
+async function api(path, opts) {
+  const res = await fetch(path, opts);
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    const detail = data.detail;
+    const msg = typeof detail === 'object' && detail ?
+      (detail.message || JSON.stringify(detail)) : (detail || res.statusText);
+    throw new Error(msg);
+  }
+  return data;
+}
+
+async function loadCatalog() {
+  catalog = await api('/api/catalog');
+  const sel = $('track');
+  sel.innerHTML = '';
+  for (const ex of catalog.exhibits) {
+    const og = document.createElement('optgroup');
+    og.label = ex.name;
+    for (const t of ex.tracks) {
+      const o = document.createElement('option');
+      o.value = t.id;
+      o.textContent = `${t.label}（${t.language}，${t.segment_count}段 / ${fmtMs(t.total_duration_ms)}）`;
+      og.appendChild(o);
+    }
+    sel.appendChild(og);
+  }
+  // 默认选中中文轨
+  sel.value = 'tr-bianzhong-zh';
+}
+
+function planHtml(plan) {
+  if (plan.empty) {
+    return '<div class="empty">✓ 该轨所有要点都已听齐，补听单为空</div>';
+  }
+  const stats = `<div class="stats">
+    <div class="stat"><b>${plan.segment_nos.map(n => '第' + n + '段').join('、')}</b><span>入选段（原序）</span></div>
+    <div class="stat"><b>${fmtMs(plan.total_duration_ms)}</b><span>总时长 ${plan.total_duration_ms} ms</span></div>
+    <div class="stat"><b>${plan.block_count}</b><span>连续播放块数</span></div>
+  </div>`;
+  const blocks = plan.blocks.map(b => `
+    <div class="block">
+      <div class="bh">块 ${b.block_no} · 第 ${b.segment_nos.join('、')} 段连播 · ${fmtMs(b.duration_ms)}</div>
+      <div class="chips">${b.segment_nos.map(no => {
+        const seg = plan.segments.find(s => s.no === no);
+        return `<span class="chip"><b>段${no}</b>${fmtMs(seg.duration_ms)} · 要点${seg.point_nos.join('/')}</span>`;
+      }).join('')}</div>
+    </div>`).join('');
+  return stats + `<div class="blocks">${blocks}</div>`
+    + `<p class="muted" style="margin-bottom:0">覆盖要点：${plan.covered_point_nos.join('、')}</p>`;
+}
+
+function renderState(state, makeup) {
+  $('planDuration').innerHTML = planHtml(makeup.shortest_duration);
+  $('planBlocks').innerHTML = planHtml(makeup.min_blocks);
+
+  const rows = state.segments.map(s => `
+    <tr class="${s.fully_heard ? 'heard' : ''}">
+      <td><b>第 ${s.no} 段</b></td>
+      <td class="iv">[${s.start_ms}, ${s.end_ms})</td>
+      <td>${fmtMs(s.duration_ms)}</td>
+      <td>${s.point_nos.join('、')}</td>
+      <td><div class="bar2"><i style="width:${Math.round(100 * s.covered_ms / s.duration_ms)}%"></i></div>
+          <span class="muted">${s.covered_ms}/${s.duration_ms}ms</span></td>
+      <td>${s.fully_heard
+        ? '<span class="pill yes">整段听过</span>'
+        : '<span class="pill no">未整段</span>'}</td>
+    </tr>`).join('');
+  $('segments').innerHTML = `<table><thead><tr>
+      <th>段号</th><th>时间轴(ms)</th><th>时长</th><th>要点</th><th>已覆盖</th><th>状态</th>
+    </tr></thead><tbody>${rows}</tbody></table>`;
+
+  const raw = state.raw_intervals.map(r =>
+    `<span class="chip iv">[${r.start_ms}, ${r.end_ms})</span>`).join(' ') || '<span class="muted">无原始上报</span>';
+  const merged = state.merged_intervals.map(m =>
+    `<span class="chip" style="background:var(--green-soft)"><b style="color:var(--green)">合并</b> [${m.start_ms}, ${m.end_ms})</span>`).join(' ') || '';
+  $('intervals').innerHTML =
+    `<p><b>原始（${state.raw_intervals.length} 条，按入库顺序）：</b></p><div class="chips">${raw}</div>`
+    + `<p style="margin-top:10px"><b>合并并集：</b></p><div class="chips">${merged || '<span class="muted">空</span>'}</div>`
+    + `<p style="margin-top:10px">已听段：<code>[${state.heard_segment_nos.join(', ')}]</code>；`
+    + `已听要点：<code>[${state.heard_point_nos.join(', ')}]</code>；`
+    + `未听要点：<code>[${state.unheard_point_nos.join(', ')}]</code></p>`;
+}
+
+async function refresh() {
+  const sid = $('session').value.trim() || 'demo';
+  const tid = $('track').value;
+  $('refresh').disabled = true;
+  try {
+    const [state, makeup] = await Promise.all([
+      api(`/api/progress/${encodeURIComponent(sid)}/tracks/${encodeURIComponent(tid)}`),
+      api(`/api/makeup-list?session_id=${encodeURIComponent(sid)}&track_id=${encodeURIComponent(tid)}`),
+    ]);
+    renderState(state, makeup);
+  } catch (e) {
+    toast('取单失败：' + e.message, 'err');
+  } finally {
+    $('refresh').disabled = false;
+  }
+}
+
+async function report(intervals, label) {
+  const sid = $('session').value.trim() || 'demo';
+  const tid = $('track').value;
+  try {
+    const r = await api('/api/progress/reports', {
+      method: 'POST', headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({session_id: sid, track_id: tid, intervals}),
+    });
+    toast(`${label}：已接受 ${r.inserted_count} 条，当前已听段 [${r.progress.heard_segment_nos.join(', ')}]`, 'ok');
+    await refresh();
+  } catch (e) {
+    toast(`${label}被退回：${e.message}`, 'err');
+    await refresh();
+  }
+}
+
+$('refresh').addEventListener('click', refresh);
+$('track').addEventListener('change', refresh);
+$('session').addEventListener('change', refresh);
+$('reportS4').addEventListener('click', () =>
+  report([{start_ms: 32000, end_ms: 52000}], '迟到上报第4段'));
+$('reportOverlap').addEventListener('click', () =>
+  report([{start_ms: 10000, end_ms: 26000}], '重叠区间'));
+$('reportBad').addEventListener('click', () =>
+  report([{start_ms: 100000, end_ms: 105000}], '越界上报'));
+$('resetTrack').addEventListener('click', async () => {
+  const sid = $('session').value.trim() || 'demo';
+  const tid = $('track').value;
+  if (!confirm(`清空会话 ${sid} 在当前音轨的全部上报？`)) return;
+  try {
+    const r = await api(`/api/progress/${encodeURIComponent(sid)}/tracks/${encodeURIComponent(tid)}`,
+      {method: 'DELETE'});
+    toast(`已清空 ${r.deleted_intervals} 条上报`, 'ok');
+    await refresh();
+  } catch (e) { toast('清空失败：' + e.message, 'err'); }
+});
+
+loadCatalog().then(refresh).catch(e => toast('目录加载失败：' + e.message, 'err'));
+</script>
+</body>
+</html>

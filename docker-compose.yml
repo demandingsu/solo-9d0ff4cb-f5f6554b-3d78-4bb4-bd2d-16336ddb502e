@@ -1,0 +1,23 @@
+services:
+  guide-makeup-api:
+    build: .
+    image: guide-makeup-api:latest
+    container_name: guide-makeup-api
+    restart: unless-stopped
+    ports:
+      - "8000:8000"
+    environment:
+      # SQLite 数据库放在命名卷中，重建容器不丢进度
+      DB_PATH: /data/guide.db
+      CORS_ORIGINS: "*"
+    volumes:
+      - guide-data:/data
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request,sys; r=urllib.request.urlopen('http://127.0.0.1:8000/api/health', timeout=3); sys.exit(0 if r.status==200 else 1)"]
+      interval: 10s
+      timeout: 4s
+      retries: 6
+      start_period: 5s
+
+volumes:
+  guide-data:
